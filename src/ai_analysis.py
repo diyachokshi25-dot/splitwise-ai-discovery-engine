@@ -322,8 +322,10 @@ Return this JSON shape:
     {{
       "title": "theme title",
       "description": "synthesis grounded only in the supplied findings",
-      "evidence_type": "direct|mixed|hypothesis",
+      "evidence_type": "direct_experience|indirect_evidence|hypothetical|prescriptive|mixed",
+      "evidence_strength": "strong|weak|inference|not_applicable",
       "confidence": "high|medium|low",
+      "support_explanation": "why each cited record supports this theme",
       "direct_evidence_record_ids": [1],
       "inference_record_ids": [1],
       "hypothesis_record_ids": [1],
@@ -411,7 +413,13 @@ def analyse_in_batches(
     valid_ids = set(int(value) for value in records["record_id"].tolist())
     records_by_id = records.set_index("record_id")
 
-    def evidence_for(ids: Iterable[object]) -> list[dict]:
+    def evidence_for(
+        ids: Iterable[object],
+        evidence_type: str,
+        evidence_strength: str,
+        confidence: str,
+        support_explanation: str,
+    ) -> list[dict]:
         evidence = []
         seen = set()
         for raw_id in ids:
@@ -429,6 +437,10 @@ def analyse_in_batches(
                     "source": str(row["research_source"]),
                     "original_feedback": str(row.get("original_feedback_text", row["feedback_text"])),
                     "source_url": str(row["source_url"]),
+                    "evidence_type": evidence_type,
+                    "evidence_strength": evidence_strength,
+                    "ai_confidence": confidence,
+                    "support_explanation": support_explanation,
                 }
             )
         return evidence
@@ -441,16 +453,49 @@ def analyse_in_batches(
         inference_ids = theme.get("inference_record_ids", [])
         hypothesis_ids = theme.get("hypothesis_record_ids", [])
         contradiction_ids = theme.get("contradiction_record_ids", [])
+        evidence_type = str(theme.get("evidence_type", "mixed"))
+        evidence_strength = str(theme.get("evidence_strength", "inference"))
+        confidence = str(theme.get("confidence", "low"))
+        support_explanation = str(theme.get("support_explanation", ""))
         normalized_themes.append(
             {
                 "title": str(theme.get("title", "Untitled theme")),
                 "description": str(theme.get("description", "")),
                 "evidence_type": theme.get("evidence_type", "mixed"),
+                "evidence_strength": theme.get(
+                    "evidence_strength",
+                    "inference",
+                ),
                 "confidence": theme.get("confidence", "low"),
-                "direct_evidence": evidence_for(direct_ids),
-                "inferences": evidence_for(inference_ids),
-                "hypotheses": evidence_for(hypothesis_ids),
-                "contradictions": evidence_for(contradiction_ids),
+                "support_explanation": theme.get("support_explanation", ""),
+                "direct_evidence": evidence_for(
+                    direct_ids,
+                    evidence_type,
+                    evidence_strength,
+                    confidence,
+                    support_explanation,
+                ),
+                "inferences": evidence_for(
+                    inference_ids,
+                    evidence_type,
+                    evidence_strength,
+                    confidence,
+                    support_explanation,
+                ),
+                "hypotheses": evidence_for(
+                    hypothesis_ids,
+                    evidence_type,
+                    evidence_strength,
+                    confidence,
+                    support_explanation,
+                ),
+                "contradictions": evidence_for(
+                    contradiction_ids,
+                    evidence_type,
+                    evidence_strength,
+                    confidence,
+                    support_explanation,
+                ),
             }
         )
 
@@ -469,7 +514,13 @@ def analyse_in_batches(
                     for value in item.get("record_ids", [])
                     if str(value).isdigit() and int(value) in valid_ids
                 ],
-                "evidence": evidence_for(item.get("record_ids", [])),
+                "evidence": evidence_for(
+                    item.get("record_ids", []),
+                    "mixed",
+                    "inference",
+                    str(item.get("confidence", "low")),
+                    str(item.get("description", "")),
+                ),
                 "confidence": item.get("confidence", "low"),
             }
         )

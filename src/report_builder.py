@@ -54,7 +54,9 @@ def build_research_report(
                     str(theme.get("description", "")),
                     "",
                     f"- Evidence type: {theme.get('evidence_type', 'mixed')}",
+                    f"- Evidence strength: {theme.get('evidence_strength', 'inference')}",
                     f"- Confidence: {theme.get('confidence', 'low')}",
+                    f"- Support explanation: {theme.get('support_explanation', '')}",
                 ]
             )
             evidence_sections = (

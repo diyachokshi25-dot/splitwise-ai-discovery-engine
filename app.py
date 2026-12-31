@@ -1,5 +1,6 @@
 from pathlib import Path
 import hashlib
+import re
 
 import pandas as pd
 import plotly.express as px
@@ -23,6 +24,11 @@ from src.evidence_validation import (
 )
 from src.opportunity_prioritization import identify_opportunities
 from src.report_builder import build_research_report
+from src.settlement_analysis import (
+    classify_settlement_records,
+    settlement_category_summary,
+)
+from src.validation_metrics import compare_sets
 
 
 DEMO_CSV = Path(__file__).resolve().parent / "Splitwise_Consolidated_Research_Cleaned.csv"
@@ -57,6 +63,8 @@ SECTIONS = [
     "User Problems",
     "Segment Analysis",
     "Evidence Validation",
+    "Evidence Explorer",
+    "Research Questions",
     "Approved Insights",
     "Opportunity Prioritisation",
     "Research Limitations",
@@ -200,6 +208,9 @@ def evidence_table(theme):
                     "Original feedback": item.get("original_feedback", ""),
                     "Source": item.get("source", ""),
                     "Source URL": item.get("source_url", ""),
+                    "Evidence strength": item.get("evidence_strength", "inference"),
+                    "AI confidence": item.get("ai_confidence", "low"),
+                    "Why it supports theme": item.get("support_explanation", ""),
                 }
             )
     return pd.DataFrame(rows)
@@ -341,9 +352,14 @@ elif section == "AI-Identified Themes":
             with st.expander(theme["title"], expanded=True):
                 st.write(theme["description"])
                 st.caption(
-                    f"Evidence type: {theme['evidence_type']} | "
-                    f"Confidence: {theme['confidence']}"
+                    f"Evidence type: {theme.get('evidence_type', 'mixed')} | "
+                    f"Evidence strength: {theme.get('evidence_strength', 'inference')} | "
+                    f"AI confidence: {theme.get('confidence', 'low')}"
                 )
+                support_explanation = theme.get("support_explanation", "")
+                if support_explanation:
+                    st.markdown("**Why this evidence supports the theme**")
+                    st.write(support_explanation)
                 evidence_df = evidence_table(theme)
                 if not evidence_df.empty:
                     st.dataframe(
@@ -357,37 +373,20 @@ elif section == "Settlement Behaviour":
         "Settlement outcome cannot be interpreted as measured conversion or "
         "seven-day settlement rates without direct outcome fields."
     )
-    settlement_words = (
-        "settle",
-        "repay",
-        "payment",
-        "owe",
-        "debt",
-        "balance",
-        "reminder",
-        "delay",
-        "overdue",
-    )
-    text = filtered["feedback_text"].fillna("").astype(str).str.lower()
-    counts = {
-        word: int(text.str.contains(word, regex=False).sum())
-        for word in settlement_words
-    }
-    settlement_df = pd.DataFrame(
-        [
-            {"Term": term, "Records containing term": count}
-            for term, count in counts.items()
-        ]
-    ).sort_values("Records containing term", ascending=False)
+    settlement_records = classify_settlement_records(filtered)
+    settlement_df = settlement_category_summary(settlement_records)
     fig = px.bar(
         settlement_df,
-        x="Term",
-        y="Records containing term",
-        title="Settlement-language frequency in filtered records",
+        x="Supporting record count",
+        y="Settlement category",
+        orientation="h",
+        title="Settlement outcomes and evidence categories",
     )
     st.plotly_chart(fig, use_container_width=True)
+    st.dataframe(settlement_df, hide_index=True, use_container_width=True)
     st.caption(
-        "Term counts describe text coverage only and are not estimates of actual behavior."
+        "Categories are conservative text classifications. Mentions of payment "
+        "or owing money do not prove a settlement outcome."
     )
 
 elif section == "User Problems":
@@ -471,7 +470,10 @@ elif section == "Evidence Validation":
                     manual_labels[record_id] = themes
 
                 ai_labels = ai_theme_ids(analysis)
-                validation = calculate_agreement(manual_labels, ai_labels)
+                manual_theme_frame = golden_set[
+                    ["record_id", "human_theme_label"]
+                ].copy()
+                validation = compare_sets(manual_theme_frame, ai_labels)
                 st.markdown("### Golden-set agreement")
                 if validation.agreement_rate is None:
                     st.info(
@@ -479,21 +481,26 @@ elif section == "Evidence Validation":
                         "and AI evidence record IDs."
                     )
                 else:
-                    c1, c2, c3 = st.columns(3)
+                    c1, c2, c3, c4 = st.columns(4)
                     c1.metric(
-                        "Agreement rate",
+                        "Theme exact-agreement rate",
                         f"{validation.agreement_rate:.1%}",
                     )
                     c2.metric(
                         "Exact matches",
-                        f"{validation.exact_matches}/{validation.compared_records}",
+                        f"{validation.exact_matches}",
                     )
                     c3.metric(
-                        "Classification errors",
-                        str(
-                            validation.false_positive_count
-                            + validation.false_negative_count
-                        ),
+                        "Partial matches",
+                        f"{validation.partial_matches}",
+                    )
+                    c4.metric(
+                        "Disagreements",
+                        f"{validation.disagreements}",
+                    )
+                    st.caption(
+                        f"Compared records: {validation.compared_records}. "
+                        "Only matching unique golden-set IDs are included."
                     )
                     st.dataframe(
                         validation.record_errors,
@@ -553,8 +560,28 @@ elif section == "Evidence Validation":
                 )
                 if st.button("Record decision", key=f"phase6_save_{title}"):
                     try:
+                        stable_finding_payload = (
+                            title
+                            + "|"
+                            + str(theme.get("description", ""))
+                            + "|"
+                            + "|".join(
+                                str(item.get("record_id"))
+                                for evidence_type in (
+                                    "direct_evidence",
+                                    "inferences",
+                                    "hypotheses",
+                                    "contradictions",
+                                )
+                                for item in theme.get(evidence_type, [])
+                                if isinstance(item, dict)
+                            )
+                        )
+                        stable_finding_id = hashlib.sha256(
+                            stable_finding_payload.encode("utf-8")
+                        ).hexdigest()[:16]
                         save_evidence_decision(
-                            title,
+                            stable_finding_id,
                             theme,
                             decision,
                             reason,
@@ -599,6 +626,183 @@ elif section == "Evidence Validation":
             )
         else:
             st.info("No contradictions were returned in the current AI result.")
+
+elif section == "Evidence Explorer":
+    theme_names = (
+        sorted(
+        {
+            str(theme["title"])
+            for theme in (analysis or {}).get("themes", [])
+            if theme.get("title")
+        }
+        )
+        if analysis
+        else []
+    )
+    explorer_sources = sorted(filtered["research_source"].dropna().astype(str).unique())
+    explorer_source = st.selectbox(
+        "Filter by source",
+        ["All sources"] + explorer_sources,
+    )
+    explorer_theme = st.selectbox(
+        "Filter by AI theme",
+        ["All themes"] + theme_names,
+    )
+    explorer_validation = st.selectbox(
+        "Filter by human validation",
+        ["All", "Approved", "Corrected", "Rejected", "Pending"],
+    )
+    search_text = st.text_input("Search feedback")
+
+    evidence_rows = []
+    validation_by_record = {}
+    if evidence_decisions is not None and not evidence_decisions.empty:
+        for _, decision in evidence_decisions.iterrows():
+            for record_id_text in str(decision["record_ids"]).split(";"):
+                try:
+                    record_id = int(record_id_text.strip())
+                except (TypeError, ValueError):
+                    continue
+                validation_by_record[record_id] = str(decision["human_decision"])
+
+    theme_by_record = {}
+    evidence_type_by_record = {}
+    evidence_strength_by_record = {}
+    confidence_by_record = {}
+    if analysis:
+        for theme in analysis["themes"]:
+            for evidence_type in (
+                "direct_evidence",
+                "inferences",
+                "hypotheses",
+                "contradictions",
+            ):
+                for item in theme.get(evidence_type, []):
+                    record_id = int(item["record_id"])
+                    theme_by_record.setdefault(record_id, set()).add(theme["title"])
+                    evidence_type_by_record.setdefault(record_id, set()).add(
+                        item.get("evidence_type", theme.get("evidence_type", "mixed"))
+                    )
+                    evidence_strength_by_record.setdefault(record_id, set()).add(
+                        item.get(
+                            "evidence_strength",
+                            theme.get("evidence_strength", "inference"),
+                        )
+                    )
+                    confidence_by_record.setdefault(record_id, set()).add(
+                        item.get("ai_confidence", theme.get("confidence", "low"))
+                    )
+
+    for _, row in filtered.iterrows():
+        record_id = int(row["record_id"])
+        if explorer_source != "All sources" and str(row["research_source"]) != explorer_source:
+            continue
+        record_themes = theme_by_record.get(record_id, set())
+        if explorer_theme != "All themes" and explorer_theme not in record_themes:
+            continue
+        validation_status = validation_by_record.get(record_id, "Pending")
+        if explorer_validation != "All" and validation_status != explorer_validation:
+            continue
+        feedback = str(row["feedback_text"])
+        if search_text.strip() and search_text.casefold() not in feedback.casefold():
+            continue
+        evidence_rows.append(
+            {
+                "Record ID": record_id,
+                "Source": str(row["research_source"]),
+                "Original feedback": feedback,
+                "Source URL": str(row["source_url"]),
+                "AI-identified theme": "; ".join(sorted(record_themes)) or "(none)",
+                "Evidence type": "; ".join(
+                    sorted(evidence_type_by_record.get(record_id, set()))
+                )
+                or "(none)",
+                "Evidence strength": "; ".join(
+                    sorted(evidence_strength_by_record.get(record_id, set()))
+                )
+                or "(none)",
+                "AI confidence": "; ".join(
+                    sorted(confidence_by_record.get(record_id, set()))
+                )
+                or "(none)",
+                "Human validation status": validation_status,
+            }
+        )
+
+    st.caption(f"{len(evidence_rows)} evidence records shown")
+    st.dataframe(
+        pd.DataFrame(evidence_rows),
+        hide_index=True,
+        use_container_width=True,
+    )
+
+elif section == "Research Questions":
+    question = st.text_input(
+        "Ask a question about the uploaded research",
+        placeholder="What reasons for delayed settlement appear in roommate discussions?",
+    )
+    if st.button("Search evidence") and question.strip():
+        stop_terms = (
+            "settle",
+            "settlement",
+            "delay",
+            "delayed",
+            "payment",
+            "paid",
+            "owe",
+            "roommate",
+            "couple",
+            "partner",
+            "upi",
+            "bank",
+            "cash",
+            "reminder",
+        )
+        words = [
+            word
+            for word in re.findall(r"[a-zA-Z]+", question.lower())
+            if len(word) >= 3
+        ]
+        question_terms = list(dict.fromkeys(words + [
+            term for term in stop_terms if term in question.lower()
+        ]))
+        text = filtered["feedback_text"].fillna("").astype(str)
+        mask = pd.Series(False, index=text.index)
+        for term in question_terms:
+            mask |= text.str.contains(term, case=False, regex=False)
+        matches = filtered.loc[mask].copy()
+
+        if matches.empty:
+            st.warning(
+                "Insufficient evidence: no uploaded records matched the question terms."
+            )
+        else:
+            matches = matches.head(20)
+            st.caption(
+                f"{len(matches)} matching records retrieved. "
+                "This is evidence retrieval, not a measured market result."
+            )
+            answer_rows = []
+            for _, row in matches.iterrows():
+                answer_rows.append(
+                    {
+                        "Record ID": int(row["record_id"]),
+                        "Source": str(row["research_source"]),
+                        "Original feedback": str(row["feedback_text"]),
+                        "Source URL": str(row["source_url"]),
+                        "Evidence status": "Direct or indirect only if text explicitly states it",
+                    }
+                )
+            st.dataframe(
+                pd.DataFrame(answer_rows),
+                hide_index=True,
+                use_container_width=True,
+            )
+            st.info(
+                "Direct evidence includes what the record explicitly states. "
+                "Suggestions, recommendations or hypotheticals are not presented "
+                "as confirmed user behaviour."
+            )
 
 elif section == "Approved Insights":
     if evidence_decisions.empty:
@@ -664,10 +868,15 @@ elif section == "Research Limitations":
         """
         - Public-feedback frequency is not market prevalence.
         - Google Play and YouTube dominate this consolidated dataset.
+        - Reddit, Apple App Store and blog samples are much smaller.
+        - Public feedback over-represents people motivated to post.
+        - Quietly settled expenses are unlikely to appear in public feedback.
         - Missing and unstructured settlement fields limit direct outcome analysis.
+        - Text-based segment classification is not representative population data.
         - AI scores are framework inputs, not measured seven-day settlement uplift.
+        - Public feedback cannot establish actual 7-day settlement rates.
         - Blog and article text may be prescriptive or hypothetical.
-        - No segment estimate is reliable without representative sampling.
+        - No result proves that a product change will improve 7-day settlement.
         """
     )
     st.warning(
