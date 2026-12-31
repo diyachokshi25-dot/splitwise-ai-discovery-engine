@@ -30,7 +30,7 @@ class OpenAICompatibleClient:
         except ImportError as exc:
             raise RuntimeError("Install openai from requirements.txt before running AI analysis.") from exc
 
-        kwargs = {"api_key": api_key}
+        kwargs = {"api_key": api_key, "timeout": 45}
         if base_url:
             kwargs["base_url"] = base_url
         self.client = OpenAI(**kwargs)
@@ -60,6 +60,16 @@ def resolve_api_credentials(
     api_key = secrets.get("LLM_API_KEY") or os.getenv("LLM_API_KEY")
     model = secrets.get("LLM_MODEL") or os.getenv("LLM_MODEL") or "gpt-4o-mini"
     base_url = secrets.get("LLM_BASE_URL") or os.getenv("LLM_BASE_URL")
+
+    key_is_groq = bool(api_key and str(api_key).strip().startswith("gsk_"))
+    placeholder_endpoint = bool(
+        base_url
+        and "openai-compatible-endpoint.example" in str(base_url).lower()
+    )
+    if key_is_groq and (not base_url or placeholder_endpoint):
+        base_url = "https://api.groq.com/openai/v1"
+    if key_is_groq and str(model).lower().startswith("gpt-"):
+        model = "qwen/qwen3.8-27b"
     return api_key, model, base_url
 
 
