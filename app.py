@@ -31,6 +31,10 @@ from src.settlement_analysis import (
     classify_settlement_records,
     settlement_category_summary,
 )
+from src.research_questions import (
+    SUGGESTED_QUESTIONS,
+    score_research_question,
+)
 from src.validation_metrics import compare_sets, compare_scalar_labels
 
 
@@ -858,54 +862,17 @@ elif section == "Evidence Explorer":
     )
 
 elif section == "Research Questions":
-    st.markdown("**Suggested questions**")
-    suggested_questions = [
-        "What reasons for delayed settlement appear in roommate discussions?",
-        "What evidence suggests that users pay outside Splitwise?",
-        "What problems occur when one person repeatedly pays for others?",
-        "What differences appear between couples and roommate expenses?",
-        "What evidence exists for trust or confusion around balances?",
-        "What workarounds do users use for tracking or settling shared expenses?",
-    ]
     selected_suggestion = st.selectbox(
-        "Choose a suggested question",
-        [""] + suggested_questions,
+        "Choose a suggested question or enter your own",
+        ["Custom question"] + SUGGESTED_QUESTIONS,
     )
     question = st.text_input(
         "Ask a question about the uploaded research",
         placeholder="What reasons for delayed settlement appear in roommate discussions?",
-        value=selected_suggestion,
+        value="" if selected_suggestion == "Custom question" else selected_suggestion,
     )
     if st.button("Search evidence") and question.strip():
-        stop_terms = (
-            "settle",
-            "settlement",
-            "delay",
-            "delayed",
-            "payment",
-            "paid",
-            "owe",
-            "roommate",
-            "couple",
-            "partner",
-            "upi",
-            "bank",
-            "cash",
-            "reminder",
-        )
-        words = [
-            word
-            for word in re.findall(r"[a-zA-Z]+", question.lower())
-            if len(word) >= 3
-        ]
-        question_terms = list(dict.fromkeys(words + [
-            term for term in stop_terms if term in question.lower()
-        ]))
-        text = filtered["feedback_text"].fillna("").astype(str)
-        mask = pd.Series(False, index=text.index)
-        for term in question_terms:
-            mask |= text.str.contains(term, case=False, regex=False)
-        matches = filtered.loc[mask].copy()
+        matches = score_research_question(filtered, question, limit=20)
 
         if matches.empty:
             st.warning(
@@ -915,7 +882,7 @@ elif section == "Research Questions":
             matches = matches.head(20)
             st.caption(
                 f"{len(matches)} matching records retrieved. "
-                "This is evidence retrieval, not a measured market result."
+                "Results are ranked by question-specific terms, not by market prevalence."
             )
             answer_rows = []
             for _, row in matches.iterrows():
@@ -925,6 +892,7 @@ elif section == "Research Questions":
                         "Source": str(row["research_source"]),
                         "Original feedback": str(row["feedback_text"]),
                         "Source URL": str(row["source_url"]),
+                        "Match score": int(row["match_score"]),
                         "Evidence status": "Direct or indirect only if text explicitly states it",
                     }
                 )
