@@ -28,7 +28,9 @@ class OpenAICompatibleClient:
         try:
             from openai import OpenAI
         except ImportError as exc:
-            raise RuntimeError("Install openai from requirements.txt before running AI analysis.") from exc
+            raise RuntimeError(
+                "Install openai from requirements.txt before running AI analysis."
+            ) from exc
 
         kwargs = {"api_key": api_key, "timeout": 45}
         if base_url:
@@ -58,8 +60,15 @@ def resolve_api_credentials(
 ) -> tuple[str | None, str, str | None]:
     secrets = secrets or {}
     api_key = secrets.get("LLM_API_KEY") or os.getenv("LLM_API_KEY")
-    model = secrets.get("LLM_MODEL") or os.getenv("LLM_MODEL") or "gpt-4o-mini"
-    base_url = secrets.get("LLM_BASE_URL") or os.getenv("LLM_BASE_URL")
+    model = (
+        secrets.get("LLM_MODEL")
+        or os.getenv("LLM_MODEL")
+        or "gpt-4o-mini"
+    )
+    base_url = (
+        secrets.get("LLM_BASE_URL")
+        or os.getenv("LLM_BASE_URL")
+    )
 
     key_is_groq = bool(api_key and str(api_key).strip().startswith("gsk_"))
     placeholder_endpoint = bool(
@@ -78,6 +87,7 @@ def usable_records(canonical: pd.DataFrame) -> pd.DataFrame:
     missing = required.difference(canonical.columns)
     if missing:
         raise ValueError(f"Missing canonical columns: {', '.join(sorted(missing))}")
+
     records = canonical.loc[
         canonical["feedback_text"].notna()
         & canonical["feedback_text"].astype(str).str.strip().ne("")
@@ -88,7 +98,9 @@ def usable_records(canonical: pd.DataFrame) -> pd.DataFrame:
             ~records["normalized_feedback_key"].duplicated(keep="first")
         ].copy()
     records["feedback_text"] = records["feedback_text"].astype(str)
-    records["research_source"] = records["research_source"].fillna("Unknown").astype(str)
+    records["research_source"] = (
+        records["research_source"].fillna("Unknown").astype(str)
+    )
     records["source_url"] = records["source_url"].fillna("").astype(str)
     return records
 
@@ -131,11 +143,16 @@ def balanced_record_selection(
 
     if not selected_rows:
         return records.iloc[0:0]
-    selected = pd.DataFrame(selected_rows)
-    return selected.drop(columns=["normalized_feedback_key"], errors="ignore")
+    return pd.DataFrame(selected_rows).drop(
+        columns=["normalized_feedback_key"],
+        errors="ignore",
+    )
 
 
-def make_batches(records: pd.DataFrame, batch_size: int = 25) -> list[pd.DataFrame]:
+def make_batches(
+    records: pd.DataFrame,
+    batch_size: int = 25,
+) -> list[pd.DataFrame]:
     if batch_size < 1:
         raise ValueError("batch_size must be at least 1.")
     return [
@@ -198,16 +215,10 @@ def _write_cache(
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     key = _cache_key(model, records, phase, base_url)
     path = CACHE_DIR / f"{key}.json"
-    path.write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding="utf-8")
-
-
-def _extract_json(text: str) -> dict:
-    fenced = re.search(r"```(?:json)?\s*(\{.*\})\s*```", text, re.DOTALL | re.IGNORECASE)
-    candidate = fenced.group(1) if fenced else text
-    try:
-        return json.loads(candidate)
-    except json.JSONDecodeError as exc:
-        raise RuntimeError("The LLM response was not valid JSON.") from exc
+    path.write_text(
+        json.dumps(value, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
 
 
 def _records_as_prompt(records: pd.DataFrame) -> str:
@@ -233,6 +244,7 @@ BATCH_SYSTEM_PROMPT = """
 You analyse qualitative Splitwise research for a seven-day expense settlement objective.
 Do not invent findings, percentages, statistics, quotes or record URLs.
 Only cite record IDs supplied in the input.
+Separate direct experience, indirect evidence, hypothetical content and prescriptive content.
 Separate direct evidence, inference, and hypotheses.
 Use only the supplied text and metadata.
 Return JSON only.
@@ -251,7 +263,10 @@ Return this JSON shape:
       "title": "short factual theme label",
       "description": "what the supplied evidence directly shows",
       "record_ids": [1],
-      "confidence": "high|medium|low"
+      "evidence_type": "direct_experience|indirect_evidence|hypothetical|prescriptive",
+      "evidence_strength": "strong|weak|inference|not_applicable",
+      "confidence": "high|medium|low",
+      "support_explanation": "why the cited record supports the theme"
     }}
   ],
   "inferences": [
@@ -282,17 +297,7 @@ Return this JSON shape:
   ]
 }}
 
-Focus on:
-1 why expenses are added
-2 what happens after expense entry
-3 early and delayed settlement reasons
-4 UPI, bank transfer, cash and other external methods
-5 trust and balance confusion
-6 group communication
-7 social discomfort requesting money
-8 differences across group types/sizes only if evidence exists
-9 unmet needs and workarounds
-
+Do not classify a blog recommendation or hypothetical example as direct experience.
 Do not claim that an absence of a term proves that a topic is absent.
 Do not provide opportunities or prioritisation.
 Do not create statistics or percentages.
@@ -302,6 +307,7 @@ SYNTHESIS_SYSTEM_PROMPT = """
 You synthesise qualitative Splitwise research findings for a seven-day expense settlement goal.
 Never invent findings, statistics, percentages, quotes or URLs.
 Only use supplied record IDs and batch evidence.
+Separate direct experience, indirect evidence, hypothetical content and prescriptive content.
 Separate direct evidence, inference and hypotheses.
 Preserve contradictory evidence.
 Return JSON only.
@@ -347,7 +353,7 @@ Return this JSON shape:
   ]
 }}
 
-Use the source distribution only as evidence about coverage, not as proof of prevalence.
+Use the source distribution only as evidence about coverage, not proof of prevalence.
 No opportunity prioritisation.
 """
 
@@ -365,8 +371,12 @@ def analyse_in_batches(
         return {
             "themes": [],
             "contradictory_evidence": [],
-            "unanswered_questions": ["No usable feedback records were available."],
-            "dataset_limitations": ["The processed dataset contained no usable feedback text."],
+            "unanswered_questions": [
+                "No usable feedback records were available."
+            ],
+            "dataset_limitations": [
+                "The processed dataset contained no usable feedback text."
+            ],
         }
 
     batch_results = []
@@ -375,13 +385,22 @@ def analyse_in_batches(
         if cached is not None:
             batch_result = cached
         else:
-            user_prompt = BATCH_USER_TEMPLATE.format(records_json=_records_as_prompt(batch))
-            batch_result = client.complete_json(BATCH_SYSTEM_PROMPT, user_prompt)
+            user_prompt = BATCH_USER_TEMPLATE.format(
+                records_json=_records_as_prompt(batch)
+            )
+            batch_result = client.complete_json(
+                BATCH_SYSTEM_PROMPT,
+                user_prompt,
+            )
             _write_cache(model, batch, "batch", batch_result, base_url)
         batch_results.append(batch_result)
 
     source_distribution = (
-        records["research_source"].astype(str).value_counts().sort_values(ascending=False).to_dict()
+        records["research_source"]
+        .astype(str)
+        .value_counts()
+        .sort_values(ascending=False)
+        .to_dict()
     )
     synthesis_records = records
     cached_synthesis = _read_cache(
@@ -395,9 +414,15 @@ def analyse_in_batches(
     else:
         user_prompt = SYNTHESIS_USER_TEMPLATE.format(
             batch_findings_json=json.dumps(batch_results, ensure_ascii=False),
-            source_distribution_json=json.dumps(source_distribution, ensure_ascii=False),
+            source_distribution_json=json.dumps(
+                source_distribution,
+                ensure_ascii=False,
+            ),
         )
-        synthesis = client.complete_json(SYNTHESIS_SYSTEM_PROMPT, user_prompt)
+        synthesis = client.complete_json(
+            SYNTHESIS_SYSTEM_PROMPT,
+            user_prompt,
+        )
         _write_cache(
             model,
             synthesis_records,
@@ -410,7 +435,10 @@ def analyse_in_batches(
     if not isinstance(themes, list):
         themes = []
 
-    valid_ids = set(int(value) for value in records["record_id"].tolist())
+    valid_ids = {
+        int(value)
+        for value in records["record_id"].tolist()
+    }
     records_by_id = records.set_index("record_id")
 
     def evidence_for(
@@ -435,7 +463,12 @@ def analyse_in_batches(
                 {
                     "record_id": record_id,
                     "source": str(row["research_source"]),
-                    "original_feedback": str(row.get("original_feedback_text", row["feedback_text"])),
+                    "original_feedback": str(
+                        row.get(
+                            "original_feedback_text",
+                            row["feedback_text"],
+                        )
+                    ),
                     "source_url": str(row["source_url"]),
                     "evidence_type": evidence_type,
                     "evidence_strength": evidence_strength,
@@ -449,48 +482,45 @@ def analyse_in_batches(
     for theme in themes[:5]:
         if not isinstance(theme, dict):
             continue
-        direct_ids = theme.get("direct_evidence_record_ids", [])
-        inference_ids = theme.get("inference_record_ids", [])
-        hypothesis_ids = theme.get("hypothesis_record_ids", [])
-        contradiction_ids = theme.get("contradiction_record_ids", [])
         evidence_type = str(theme.get("evidence_type", "mixed"))
-        evidence_strength = str(theme.get("evidence_strength", "inference"))
+        evidence_strength = str(
+            theme.get("evidence_strength", "inference")
+        )
         confidence = str(theme.get("confidence", "low"))
-        support_explanation = str(theme.get("support_explanation", ""))
+        support_explanation = str(
+            theme.get("support_explanation", "")
+        )
         normalized_themes.append(
             {
                 "title": str(theme.get("title", "Untitled theme")),
                 "description": str(theme.get("description", "")),
-                "evidence_type": theme.get("evidence_type", "mixed"),
-                "evidence_strength": theme.get(
-                    "evidence_strength",
-                    "inference",
-                ),
-                "confidence": theme.get("confidence", "low"),
-                "support_explanation": theme.get("support_explanation", ""),
+                "evidence_type": evidence_type,
+                "evidence_strength": evidence_strength,
+                "confidence": confidence,
+                "support_explanation": support_explanation,
                 "direct_evidence": evidence_for(
-                    direct_ids,
+                    theme.get("direct_evidence_record_ids", []),
                     evidence_type,
                     evidence_strength,
                     confidence,
                     support_explanation,
                 ),
                 "inferences": evidence_for(
-                    inference_ids,
+                    theme.get("inference_record_ids", []),
                     evidence_type,
                     evidence_strength,
                     confidence,
                     support_explanation,
                 ),
                 "hypotheses": evidence_for(
-                    hypothesis_ids,
+                    theme.get("hypothesis_record_ids", []),
                     evidence_type,
                     evidence_strength,
                     confidence,
                     support_explanation,
                 ),
                 "contradictions": evidence_for(
-                    contradiction_ids,
+                    theme.get("contradiction_record_ids", []),
                     evidence_type,
                     evidence_strength,
                     confidence,
@@ -512,7 +542,8 @@ def analyse_in_batches(
                 "record_ids": [
                     int(value)
                     for value in item.get("record_ids", [])
-                    if str(value).isdigit() and int(value) in valid_ids
+                    if str(value).isdigit()
+                    and int(value) in valid_ids
                 ],
                 "evidence": evidence_for(
                     item.get("record_ids", []),
@@ -535,9 +566,15 @@ def analyse_in_batches(
     return {
         "themes": normalized_themes,
         "contradictory_evidence": normalized_contradictions,
-        "unanswered_questions": [str(item) for item in unanswered],
-        "dataset_limitations": [str(item) for item in limitations],
+        "unanswered_questions": [
+            str(item) for item in unanswered
+        ],
+        "dataset_limitations": [
+            str(item) for item in limitations
+        ],
         "records_analyzed": int(len(records)),
-        "batches_run": int(len(make_batches(records, batch_size=batch_size))),
+        "batches_run": int(
+            len(make_batches(records, batch_size=batch_size))
+        ),
         "source_distribution_analyzed": source_distribution,
     }
