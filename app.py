@@ -39,6 +39,7 @@ from src.validation_metrics import compare_sets, compare_scalar_labels
 
 
 DEMO_CSV = Path(__file__).resolve().parent / "Splitwise_Consolidated_Research_Cleaned.csv"
+GOLDEN_SET_CSV = Path(__file__).resolve().parent / "golden_set_completed.csv"
 
 st.set_page_config(
     page_title="Splitwise AI Discovery Engine",
@@ -83,22 +84,30 @@ with st.sidebar:
     st.caption("Seven-day settlement research")
     section = st.radio("Dashboard section", SECTIONS)
     st.divider()
-    uploaded_file = st.file_uploader("Upload a research CSV", type=["csv"])
-    use_demo = False
-    if DEMO_CSV.exists():
-        use_demo = st.checkbox("Use bundled dataset", value=True)
+    uploaded_file = st.file_uploader(
+        "Optional research CSV override",
+        type=["csv"],
+    )
     golden_upload = st.file_uploader(
-        "Optional completed golden-set CSV",
+        "Optional completed golden-set CSV override",
         type=["csv"],
         key="golden_upload",
     )
 
-source = uploaded_file
-if use_demo and uploaded_file is None:
+if uploaded_file is not None:
+    source = uploaded_file
+    dataset_name_override = getattr(uploaded_file, "name", "Uploaded CSV")
+else:
+    if not DEMO_CSV.exists():
+        st.error(
+            f"Required research dataset is missing: {DEMO_CSV.name}"
+        )
+        st.stop()
     source = DEMO_CSV
+    dataset_name_override = DEMO_CSV.name
 
 if source is None:
-    st.info("Upload a CSV or enable the bundled dataset.")
+    st.error("No research dataset is available.")
     st.stop()
 
 try:
@@ -160,12 +169,32 @@ if golden_upload is not None:
         st.error(f"Could not read the golden-set CSV: {exc}")
 
 if golden_set is None:
-    completed_golden = DEMO_CSV.parent / "golden_set_completed.csv"
-    if completed_golden.exists():
-        golden_set = pd.read_csv(completed_golden)
+    if not GOLDEN_SET_CSV.exists():
+        st.error(
+            f"Required Golden Set is missing: {GOLDEN_SET_CSV.name}"
+        )
+        st.stop()
+    try:
+        golden_set = pd.read_csv(GOLDEN_SET_CSV)
+    except Exception as exc:
+        st.error(
+            f"Could not read the preloaded Golden Set "
+            f"{GOLDEN_SET_CSV.name}: {exc}"
+        )
+        st.stop()
 
 report = result.report
 canonical = result.canonical
+
+status_col1, status_col2 = st.columns(2)
+status_col1.metric(
+    "Research records loaded",
+    f"{len(result.original):,}",
+)
+status_col2.metric(
+    "Golden Set records loaded",
+    f"{len(golden_set):,}",
+)
 
 available_sources = sorted(
     canonical["research_source"].dropna().astype(str).unique()

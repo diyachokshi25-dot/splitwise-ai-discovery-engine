@@ -12,4 +12,5 @@ __pycache__/
 *.csv
 *.db
 !Splitwise_Consolidated_Research_Cleaned.csv
+!golden_set_completed.csv
 !.gitkeep
