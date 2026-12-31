@@ -48,7 +48,7 @@ def calculate_agreement(
     manual_labels: dict[int, set[str]],
     ai_labels: dict[int, set[str]],
 ) -> ValidationResult:
-    common_ids = sorted(set(manual_labels).union(ai_labels))
+    common_ids = sorted(set(manual_labels).intersection(ai_labels))
     if not common_ids:
         return ValidationResult(
             agreement_rate=None,

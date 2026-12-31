@@ -28,7 +28,7 @@ from src.settlement_analysis import (
     classify_settlement_records,
     settlement_category_summary,
 )
-from src.validation_metrics import compare_sets
+from src.validation_metrics import compare_sets, compare_scalar_labels
 
 
 DEMO_CSV = Path(__file__).resolve().parent / "Splitwise_Consolidated_Research_Cleaned.csv"
@@ -474,6 +474,48 @@ elif section == "Evidence Validation":
                     ["record_id", "human_theme_label"]
                 ].copy()
                 validation = compare_sets(manual_theme_frame, ai_labels)
+                ai_relevance = {}
+                ai_strength = {}
+                for record_id in set(int(value) for value in manual_theme_frame["record_id"].tolist()):
+                    ai_evidence = []
+                    for theme in analysis["themes"]:
+                        for section_name in (
+                            "direct_evidence",
+                            "inferences",
+                            "hypotheses",
+                            "contradictions",
+                        ):
+                            for item in theme.get(section_name, []):
+                                if int(item.get("record_id", -1)) == record_id:
+                                    ai_evidence.append(item)
+                    if ai_evidence:
+                        ai_relevance[record_id] = "Relevant"
+                        strengths = {
+                            str(item.get("evidence_strength", ""))
+                            .strip()
+                            .casefold()
+                            for item in ai_evidence
+                        }
+                        ai_strength[record_id] = (
+                            "Strong"
+                            if "strong" in strengths
+                            else "Weak"
+                            if "weak" in strengths
+                            else "Inference"
+                            if "inference" in strengths
+                            else "Not applicable"
+                        )
+
+                relevance_validation = compare_scalar_labels(
+                    golden_set,
+                    ai_relevance,
+                    "human_relevance_label",
+                )
+                strength_validation = compare_scalar_labels(
+                    golden_set,
+                    ai_strength,
+                    "evidence_strength",
+                )
                 st.markdown("### Golden-set agreement")
                 if validation.agreement_rate is None:
                     st.info(
@@ -499,11 +541,53 @@ elif section == "Evidence Validation":
                         f"{validation.disagreements}",
                     )
                     st.caption(
-                        f"Compared records: {validation.compared_records}. "
-                        "Only matching unique golden-set IDs are included."
+                        f"Golden-set records: {len(golden_set)}. "
+                        f"Theme comparison IDs: {validation.compared_records}. "
+                        "Only unique IDs present in both golden-set and AI evidence are compared."
                     )
                     st.dataframe(
                         validation.record_errors,
+                        hide_index=True,
+                        use_container_width=True,
+                    )
+                st.markdown("### Relevance-label comparison")
+                if relevance_validation.compared_records:
+                    r1, r2, r3 = st.columns(3)
+                    r1.metric(
+                        "Relevance exact agreement",
+                        f"{relevance_validation.agreement_rate:.1%}",
+                    )
+                    r2.metric(
+                        "Relevance exact matches",
+                        f"{relevance_validation.exact_matches}/{relevance_validation.compared_records}",
+                    )
+                    r3.metric(
+                        "Relevance disagreements",
+                        f"{relevance_validation.disagreements}",
+                    )
+                    st.dataframe(
+                        relevance_validation.record_errors,
+                        hide_index=True,
+                        use_container_width=True,
+                    )
+
+                st.markdown("### Evidence-strength comparison")
+                if strength_validation.compared_records:
+                    s1, s2, s3 = st.columns(3)
+                    s1.metric(
+                        "Evidence-strength exact agreement",
+                        f"{strength_validation.agreement_rate:.1%}",
+                    )
+                    s2.metric(
+                        "Evidence-strength exact matches",
+                        f"{strength_validation.exact_matches}/{strength_validation.compared_records}",
+                    )
+                    s3.metric(
+                        "Evidence-strength disagreements",
+                        f"{strength_validation.disagreements}",
+                    )
+                    st.dataframe(
+                        strength_validation.record_errors,
                         hide_index=True,
                         use_container_width=True,
                     )

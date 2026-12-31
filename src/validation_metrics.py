@@ -65,11 +65,32 @@ def compare_sets(
     exact = 0
     partial = 0
     disagree = 0
+    manual_ids = set()
     for _, row in manual.iterrows():
         try:
             record_id = int(row["record_id"])
         except (TypeError, ValueError):
             continue
+        manual_ids.add(record_id)
+    compared_ids = sorted(manual_ids.intersection(ai_ids))
+
+    if not compared_ids:
+        return LabelComparison(
+            compared_records=0,
+            exact_matches=0,
+            partial_matches=0,
+            disagreements=0,
+            agreement_rate=None,
+            record_errors=pd.DataFrame(),
+        )
+
+    manual_by_id = (
+        manual.set_index("record_id")
+        if "record_id" in manual.columns
+        else pd.DataFrame()
+    )
+    for record_id in compared_ids:
+        row = manual_by_id.loc[record_id]
         manual_themes = canonical_theme_set(row.get("human_theme_label"))
         ai_themes = {
             canonical_theme(theme)
@@ -126,11 +147,12 @@ def compare_scalar_labels(
     rows = []
     exact = 0
     disagree = 0
-    for _, row in manual.iterrows():
-        try:
-            record_id = int(row["record_id"])
-        except (TypeError, ValueError):
-            continue
+    manual_by_id = manual.set_index("record_id")
+    compared_ids = sorted(
+        set(manual_by_id.index.astype(int)).intersection(ai_predictions)
+    )
+    for record_id in compared_ids:
+        row = manual_by_id.loc[record_id]
         manual_value = str(row.get(manual_column, "")).strip()
         ai_value = str(ai_predictions.get(record_id, "")).strip()
         match = bool(manual_value) and manual_value.casefold() == ai_value.casefold()
