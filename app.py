@@ -723,6 +723,35 @@ elif section == "Evidence Validation":
                     except ValueError as exc:
                         st.error(str(exc))
 
+        st.markdown("### AI Evidence Log")
+        if evidence_decisions.empty:
+            st.info(
+                "The Evidence Log is empty because no human decision has been "
+                "saved. AI themes are not evidence-log decisions until you "
+                "approve, correct or reject them."
+            )
+        else:
+            st.dataframe(
+                evidence_decisions[
+                    [
+                        "finding_id",
+                        "ai_title",
+                        "ai_description",
+                        "ai_evidence_type",
+                        "ai_confidence",
+                        "record_ids",
+                        "source_urls",
+                        "human_decision",
+                        "human_corrected_title",
+                        "human_corrected_description",
+                        "human_reason",
+                        "updated_at",
+                    ]
+                ],
+                hide_index=True,
+                use_container_width=True,
+            )
+
         st.markdown("### Weak or unsupported findings")
         weak = find_unsupported_or_weak_findings(analysis)
         if weak.empty:
