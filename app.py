@@ -359,7 +359,7 @@ elif section == "AI-Identified Themes":
                         client,
                         model,
                         limit=30 if run_sample else None,
-                        batch_size=10,
+                        batch_size=5,
                         base_url=base_url,
                     )
                 st.session_state["phase3_analysis"] = analysis
