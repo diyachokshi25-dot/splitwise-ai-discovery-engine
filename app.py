@@ -858,9 +858,23 @@ elif section == "Evidence Explorer":
     )
 
 elif section == "Research Questions":
+    st.markdown("**Suggested questions**")
+    suggested_questions = [
+        "What reasons for delayed settlement appear in roommate discussions?",
+        "What evidence suggests that users pay outside Splitwise?",
+        "What problems occur when one person repeatedly pays for others?",
+        "What differences appear between couples and roommate expenses?",
+        "What evidence exists for trust or confusion around balances?",
+        "What workarounds do users use for tracking or settling shared expenses?",
+    ]
+    selected_suggestion = st.selectbox(
+        "Choose a suggested question",
+        [""] + suggested_questions,
+    )
     question = st.text_input(
         "Ask a question about the uploaded research",
         placeholder="What reasons for delayed settlement appear in roommate discussions?",
+        value=selected_suggestion,
     )
     if st.button("Search evidence") and question.strip():
         stop_terms = (
