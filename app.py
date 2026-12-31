@@ -222,7 +222,6 @@ def evidence_table(theme):
 st.title(section)
 
 if section == "Research Overview":
-    st.caption("Phase 6 - Final professional research dashboard")
     c1, c2, c3, c4 = st.columns(4)
     c1.metric("Total records", f"{report['total_records']:,}")
     c2.metric("Usable records", f"{report['usable_records']:,}")
