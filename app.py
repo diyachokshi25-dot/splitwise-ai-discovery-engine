@@ -24,6 +24,9 @@ from src.evidence_validation import (
 )
 from src.opportunity_prioritization import identify_opportunities
 from src.report_builder import build_research_report
+from src.relevance_classification import (
+    relevance_summary,
+)
 from src.settlement_analysis import (
     classify_settlement_records,
     settlement_category_summary,
@@ -238,6 +241,22 @@ if section == "Research Overview":
             f"The current session analysed {analysis['records_analyzed']} records "
             f"from {len(analysis['source_distribution_analyzed'])} sources."
         )
+        if analysis.get("relevance_counts"):
+            st.markdown("### Record relevance used")
+            relevance_df = relevance_summary(
+                pd.DataFrame(
+                    [
+                        {"relevance_category": category}
+                        for category, count in analysis["relevance_counts"].items()
+                        for _ in range(count)
+                    ]
+                )
+            )
+            st.dataframe(
+                relevance_df,
+                hide_index=True,
+                use_container_width=True,
+            )
     else:
         st.info("Run AI analysis below to populate theme and settlement findings.")
 
@@ -260,6 +279,14 @@ elif section == "Dataset Quality":
     c2.metric("Missing feedback", report["missing_feedback_text"])
     c3.metric("Duplicate feedback", report["duplicate_feedback"])
     c4.metric("Exact duplicate rows", report["exact_duplicate_rows"])
+
+    relevance_df = relevance_summary(canonical)
+    st.markdown("### Record relevance categories")
+    st.dataframe(
+        relevance_df,
+        hide_index=True,
+        use_container_width=True,
+    )
 
     st.markdown("### Detected columns")
     st.dataframe(
@@ -373,7 +400,18 @@ elif section == "Settlement Behaviour":
         "Settlement outcome cannot be interpreted as measured conversion or "
         "seven-day settlement rates without direct outcome fields."
     )
-    settlement_records = classify_settlement_records(filtered)
+    settlement_records = classify_settlement_records(
+        filtered.loc[
+            filtered["relevance_category"].isin(
+                {"Relevant", "Partially relevant"}
+            )
+        ].copy()
+    )
+    st.caption(
+        f"Settlement analysis uses "
+        f"{len(settlement_records)} Relevant or Partially relevant records "
+        f"from {len(filtered)} filtered records."
+    )
     settlement_df = settlement_category_summary(settlement_records)
     fig = px.bar(
         settlement_df,

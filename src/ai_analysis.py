@@ -110,6 +110,12 @@ def balanced_record_selection(
     limit: int | None = None,
 ) -> pd.DataFrame:
     records = usable_records(canonical)
+    if "relevance_category" in records.columns:
+        records = records.loc[
+            records["relevance_category"].isin(
+                {"Relevant", "Partially relevant"}
+            )
+        ].copy()
     if records.empty:
         return records
 
@@ -367,6 +373,14 @@ def analyse_in_batches(
     base_url: str | None = None,
 ) -> dict:
     records = balanced_record_selection(canonical, limit=limit)
+    all_relevant_categorized = usable_records(canonical)
+    relevance_counts = {}
+    if "relevance_category" in all_relevant_categorized.columns:
+        relevance_counts = (
+            all_relevant_categorized["relevance_category"]
+            .value_counts()
+            .to_dict()
+        )
     if records.empty:
         return {
             "themes": [],
@@ -577,4 +591,6 @@ def analyse_in_batches(
             len(make_batches(records, batch_size=batch_size))
         ),
         "source_distribution_analyzed": source_distribution,
+        "relevance_counts": relevance_counts,
+        "records_used_in_analysis": int(len(records)),
     }

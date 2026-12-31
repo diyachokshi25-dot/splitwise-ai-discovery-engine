@@ -5,6 +5,7 @@ from typing import Iterable
 
 import numpy as np
 import pandas as pd
+from src.relevance_classification import classify_relevance_records
 
 
 TEXT_COLUMNS = (
@@ -184,6 +185,9 @@ def process_dataframe(df: pd.DataFrame) -> ProcessingResult:
 
     for column in detection.metadata:
         canonical[column] = original[column].copy()
+
+    relevance = classify_relevance_records(canonical)
+    canonical["relevance_category"] = relevance["relevance_category"]
 
     source_counts = (
         canonical["research_source"]
