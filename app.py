@@ -101,7 +101,6 @@ with st.sidebar:
     preloaded_golden_df = pd.read_csv(GOLDEN_SET_CSV)
 
     st.markdown("**Research Dataset**")
-    st.text(DEMO_CSV.name)
     st.caption(f"{len(preloaded_research_df):,} records")
     st.download_button(
         "Download Research CSV",
@@ -112,7 +111,6 @@ with st.sidebar:
     )
 
     st.markdown("**Golden Set Dataset**")
-    st.text(GOLDEN_SET_CSV.name)
     st.caption(f"{len(preloaded_golden_df):,} records")
     st.download_button(
         "Download Golden Set CSV",
