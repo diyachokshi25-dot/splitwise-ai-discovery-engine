@@ -84,27 +84,45 @@ with st.sidebar:
     st.caption("Seven-day settlement research")
     section = st.radio("Dashboard section", SECTIONS)
     st.divider()
-    uploaded_file = st.file_uploader(
-        "Optional research CSV override",
-        type=["csv"],
-    )
-    golden_upload = st.file_uploader(
-        "Optional completed golden-set CSV override",
-        type=["csv"],
-        key="golden_upload",
-    )
+    st.subheader("Research Data Used")
 
-if uploaded_file is not None:
-    source = uploaded_file
-    dataset_name_override = getattr(uploaded_file, "name", "Uploaded CSV")
-else:
     if not DEMO_CSV.exists():
         st.error(
-            f"Required research dataset is missing: {DEMO_CSV.name}"
+            f"Required Research Dataset is missing: {DEMO_CSV.name}"
         )
         st.stop()
-    source = DEMO_CSV
-    dataset_name_override = DEMO_CSV.name
+    if not GOLDEN_SET_CSV.exists():
+        st.error(
+            f"Required Golden Set Dataset is missing: {GOLDEN_SET_CSV.name}"
+        )
+        st.stop()
+
+    preloaded_research_df = pd.read_csv(DEMO_CSV)
+    preloaded_golden_df = pd.read_csv(GOLDEN_SET_CSV)
+
+    st.markdown("**Research Dataset**")
+    st.text(DEMO_CSV.name)
+    st.caption(f"{len(preloaded_research_df):,} records")
+    st.download_button(
+        "Download Research CSV",
+        data=DEMO_CSV.read_bytes(),
+        file_name=DEMO_CSV.name,
+        mime="text/csv",
+        key="download_research_preloaded",
+    )
+
+    st.markdown("**Golden Set Dataset**")
+    st.text(GOLDEN_SET_CSV.name)
+    st.caption(f"{len(preloaded_golden_df):,} records")
+    st.download_button(
+        "Download Golden Set CSV",
+        data=GOLDEN_SET_CSV.read_bytes(),
+        file_name=GOLDEN_SET_CSV.name,
+        mime="text/csv",
+        key="download_golden_preloaded",
+    )
+
+source = DEMO_CSV
 
 if source is None:
     st.error("No research dataset is available.")
@@ -143,45 +161,33 @@ if not result.detection.source:
     )
     st.stop()
 
-golden_set = None
-if golden_upload is not None:
-    try:
-        golden_upload.seek(0)
-        golden_set = pd.read_csv(golden_upload)
-        required_golden_columns = {
-            "record_id",
-            "original_feedback_text",
-            "source_url",
-            "human_relevance_label",
-            "evidence_strength",
-            "human_theme_label",
-            "human_notes",
-        }
-        missing_golden_columns = required_golden_columns.difference(
-            golden_set.columns
-        )
-        if missing_golden_columns:
-            raise ValueError(
-                "Missing golden-set columns: "
-                + ", ".join(sorted(missing_golden_columns))
-            )
-    except Exception as exc:
-        st.error(f"Could not read the golden-set CSV: {exc}")
+try:
+    golden_set = pd.read_csv(GOLDEN_SET_CSV)
+except Exception as exc:
+    st.error(
+        f"Could not read the preloaded Golden Set "
+        f"{GOLDEN_SET_CSV.name}: {exc}"
+    )
+    st.stop()
 
-if golden_set is None:
-    if not GOLDEN_SET_CSV.exists():
-        st.error(
-            f"Required Golden Set is missing: {GOLDEN_SET_CSV.name}"
-        )
-        st.stop()
-    try:
-        golden_set = pd.read_csv(GOLDEN_SET_CSV)
-    except Exception as exc:
-        st.error(
-            f"Could not read the preloaded Golden Set "
-            f"{GOLDEN_SET_CSV.name}: {exc}"
-        )
-        st.stop()
+required_golden_columns = {
+    "record_id",
+    "original_feedback_text",
+    "source_url",
+    "human_relevance_label",
+    "evidence_strength",
+    "human_theme_label",
+    "human_notes",
+}
+missing_golden_columns = required_golden_columns.difference(
+    golden_set.columns
+)
+if missing_golden_columns:
+    st.error(
+        "The preloaded Golden Set is missing required columns: "
+        + ", ".join(sorted(missing_golden_columns))
+    )
+    st.stop()
 
 report = result.report
 canonical = result.canonical

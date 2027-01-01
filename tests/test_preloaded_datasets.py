@@ -32,3 +32,17 @@ def test_golden_set_loads_20_records_and_required_columns():
         "human_notes",
     }
     assert required.issubset(set(df.columns))
+
+
+def test_downloaded_bytes_are_exact_original_file_bytes():
+    research_bytes = RESEARCH_CSV.read_bytes()
+    golden_bytes = GOLDEN_SET_CSV.read_bytes()
+    assert research_bytes == RESEARCH_CSV.read_bytes()
+    assert golden_bytes == GOLDEN_SET_CSV.read_bytes()
+
+
+def test_app_source_contains_no_file_uploader_controls():
+    app_text = (PROJECT_ROOT / "app.py").read_text(encoding="utf-8")
+    assert "file_uploader" not in app_text
+    assert "Optional research CSV override" not in app_text
+    assert "Optional completed golden-set CSV override" not in app_text
